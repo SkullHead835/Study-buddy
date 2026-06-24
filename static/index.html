@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI Study Companion</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-gray-50 text-gray-800 font-sans">
+
+    <nav class="bg-blue-600 text-white p-4 shadow-md flex justify-between items-center">
+        <h1 class="text-xl font-bold">✨ StudyBuddy AI</h1>
+        <div>
+            <button onclick="switchTab('study')" class="px-4 py-2 hover:bg-blue-700 rounded font-semibold">Study Mode</button>
+            <button onclick="switchTab('test')" class="px-4 py-2 hover:bg-blue-700 rounded font-semibold">Test Mode</button>
+        </div>
+    </nav>
+
+    <div class="max-w-4xl mx-auto p-6">
+        <div class="bg-white p-6 rounded-lg shadow-md mb-6">
+            <h2 class="text-lg font-bold mb-2">1. Paste Your Study Materials</h2>
+            <textarea id="studyMaterial" rows="5" class="w-full p-3 border rounded border-gray-300 focus:outline-none focus:ring-2 focus:ring-blue-500" placeholder="Paste textbook chapters, lecture notes, or articles here..."></textarea>
+            <button id="generateBtn" onclick="generateContent()" class="mt-3 bg-green-500 text-white px-6 py-2 rounded hover:bg-green-600 font-bold w-full">Generate Study Kit</button>
+        </div>
+
+        <div id="studySection" class="tab-content bg-white p-6 rounded-lg shadow-md">
+            <h2 class="text-lg font-bold mb-4 text-blue-600">🧠 Study Mode: Flashcards</h2>
+            <div id="flashcardContainer" class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <p class="text-gray-500 italic">Your flashcards will appear here once you paste material above.</p>
+            </div>
+        </div>
+
+        <div id="testSection" class="tab-content bg-white p-6 rounded-lg shadow-md hidden">
+            <h2 class="text-lg font-bold mb-4 text-purple-600">📝 Test Mode: Mock Exam</h2>
+            <div id="testContainer" class="space-y-6">
+                <p class="text-gray-500 italic">Your mock test will appear here once you paste material above.</p>
+            </div>
+            <button id="submitTestBtn" onclick="gradeTest()" class="mt-6 bg-purple-600 text-white px-6 py-2 rounded hover:bg-purple-700 font-bold w-full hidden">Submit Test</button>
+            
+            <div id="resultsContainer" class="mt-6 p-4 bg-green-50 rounded-lg border border-green-200 hidden">
+                <h3 class="text-xl font-bold text-green-700">Results</h3>
+                <p id="scoreText" class="text-lg font-semibold mt-2"></p>
+                <div id="detailedFeedback" class="mt-4 space-y-2"></div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let currentData = { flashcards: [], test: [] };
+
+        function switchTab(tab) {
+            document.querySelectorAll('.tab-content').forEach(el => el.classList.add('hidden'));
+            if (tab === 'study') document.getElementById('studySection').classList.remove('hidden');
+            if (tab === 'test') document.getElementById('testSection').classList.remove('hidden');
+        }
+
+        async function generateContent() {
+    const material = document.getElementById('studyMaterial').value;
+    if (!material) return alert("Please paste some material first!");
+
+    // Show a loading state
+    const generateBtn = document.getElementById('generateBtn');
+    generateBtn.innerText = "⏳ Generating AI Study Kit...";
+    generateBtn.disabled = true;
+
+    try {
+        // Send the text to our Python FastAPI server
+        const response = await fetch('/generate', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json'
+            },
+            body: JSON.stringify({ text: material })
+        });
+
+        if (!response.ok) {
+            throw new Error("Failed to generate content from server.");
+        }
+
+        // Overwrite our currentData with the actual AI response
+        currentData = await response.json();
+        
+        // Render the newly created flashcards and questions onto the screen
+        renderStudyKit();
+        alert("Study Kit Generated! Use the tabs to toggle between Flashcards and Tests.");
+    } catch (error) {
+        console.error(error);
+        alert("Something went wrong connecting to the backend. Is your Python server running?");
+    } finally {
+        generateBtn.innerText = "Generate Study Kit";
+        generateBtn.disabled = false;
+    }
+}
+
+        function renderStudyKit() {
+            // Render Flashcards
+            const flashcardBox = document.getElementById('flashcardContainer');
+            flashcardBox.innerHTML = currentData.flashcards.map(fc => `
+                <div class="border p-4 rounded shadow-xs bg-yellow-50 border-yellow-200">
+                    <strong class="text-blue-700 block text-lg">${fc.concept}</strong>
+                    <p class="mt-1 text-gray-700">${fc.definition}</p>
+                </div>
+            `).join('');
+
+            // Render Test
+            const testBox = document.getElementById('testContainer');
+            testBox.innerHTML = currentData.test.map((q, i) => `
+                <div class="border-b pb-4">
+                    <p class="font-semibold text-gray-900">${i+1}. ${q.question}</p>
+                    <div class="mt-2 space-y-1">
+                        ${q.options.map(opt => `
+                            <label class="block">
+                                <input type="radio" name="q-${q.id}" value="${opt}" class="mr-2"> ${opt}
+                            </label>
+                        `).join('')}
+                    </div>
+                </div>
+            `).join('');
+            
+            document.getElementById('submitTestBtn').classList.remove('hidden');
+        }
+
+        function gradeTest() {
+            let score = 0;
+            let feedbackHtml = '';
+
+            currentData.test.forEach(q => {
+                const selected = document.querySelector(`input[name="q-${q.id}"]:checked`);
+                const userAnswer = selected ? selected.value : "No answer";
+                
+                if (userAnswer === q.answer) {
+                    score++;
+                    feedbackHtml += `<p class="text-green-600">✔️ <strong>Question ${q.id}:</strong> Correct!</p>`;
+                } else {
+                    feedbackHtml += `<p class="text-red-600">❌ <strong>Question ${q.id}:</strong> Incorrect. You chose "${userAnswer}". Correct answer: <strong>${q.answer}</strong></p>`;
+                }
+            });
+
+            document.getElementById('scoreText').innerText = `You scored ${score} out of ${currentData.test.length}`;
+            document.getElementById('detailedFeedback').innerHTML = feedbackHtml;
+            document.getElementById('resultsContainer').classList.remove('hidden');
+        }
+    </script>
+</body>
+</html>
